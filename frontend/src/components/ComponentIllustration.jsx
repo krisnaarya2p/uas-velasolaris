@@ -182,7 +182,15 @@ function ComponentSchematicSvg({ typeKey, className = "h-24 w-24" }) {
         </svg>
       );
     default:
-      return null;
+      return (
+        <svg viewBox="0 0 120 120" className={className} fill="none">
+          <rect x="22" y="22" width="76" height="76" rx="14" fill="#F1F5F9" stroke="#475569" strokeWidth="3" />
+          <rect x="34" y="34" width="52" height="32" rx="6" fill="#0F172A" />
+          <path d="M56 41l-6 10h8l-4 9" stroke="#F59E0B" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="44" cy="80" r="4" fill="#22C55E" />
+          <rect x="56" y="77" width="28" height="6" rx="3" fill="#CBD5E1" />
+        </svg>
+      );
   }
 }
 
@@ -192,6 +200,16 @@ export default function ComponentIllustration({
   name,
   className = "h-28 w-28",
 }) {
+  if (component?.img_url) {
+    return (
+      <img
+        src={component.img_url}
+        alt={name || component?.name || "Komponen PLTS"}
+        className={`rounded-lg object-contain ${className}`}
+      />
+    );
+  }
+
   const typeKey = resolveSvgKey(slug || component?.slug, name || component?.name);
 
   if (typeKey === "modul-panel-surya" || component?.image === solarPanelImg) {

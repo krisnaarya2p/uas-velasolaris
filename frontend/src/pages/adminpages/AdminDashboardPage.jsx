@@ -8,10 +8,16 @@ export default function AdminDashboardPage() {
   const { orders } = useCartOrder();
   const { consultations, feedbacks } = useEngagement();
 
+  const packageProducts = products.filter((p) => p.product_type !== "component");
+  const componentProducts = products.filter(
+    (p) => p.product_type === "component"
+  );
   const totalRevenue = orders
     .filter((o) => o.status !== "Dibatalkan")
     .reduce((sum, o) => sum + o.total_price, 0);
-  const pendingOrders = orders.filter((o) => o.status === "Menunggu Konfirmasi Teknis");
+  const pendingOrders = orders.filter(
+    (o) => (o.raw_status || "pending") === "pending"
+  );
   const newConsultations = consultations.filter((c) => (c.status || "Baru") === "Baru");
   const lowStockProducts = products.filter((p) => p.stock <= 3);
 
@@ -24,16 +30,16 @@ export default function AdminDashboardPage() {
       color: "bg-emerald-100 text-emerald-700",
     },
     {
-      label: "Menunggu Konfirmasi",
+      label: "Perlu Diproses",
       value: pendingOrders.length,
-      sub: "Perlu tindak lanjut teknis",
+      sub: "Menunggu diproses / konfirmasi teknis",
       icon: ShoppingBag,
       color: "bg-amber-100 text-amber-700",
     },
     {
-      label: "Paket PLTS Aktif",
+      label: "Katalog Produk Aktif",
       value: products.length,
-      sub: `${lowStockProducts.length} stok menipis (≤ 3)`,
+      sub: `${packageProducts.length} paket • ${componentProducts.length} komponen (${lowStockProducts.length} stok menipis)`,
       icon: Package,
       color: "bg-sky-100 text-sky-700",
     },
@@ -113,14 +119,18 @@ export default function AdminDashboardPage() {
             <p className="mt-4 text-sm text-slate-500">Semua stok paket PLTS dalam kondisi aman.</p>
           ) : (
             <div className="mt-3 divide-y divide-slate-100">
-              {lowStockProducts.map((pkg) => (
-                <div key={pkg.id} className="flex items-center justify-between py-2.5 text-sm">
+              {lowStockProducts.map((item) => (
+                <div key={item.id} className="flex items-center justify-between py-2.5 text-sm">
                   <div>
-                    <p className="font-semibold text-slate-900">{pkg.name}</p>
-                    <p className="text-xs text-slate-500">{pkg.capacity_wp} Wp • {pkg.system_type}</p>
+                    <p className="font-semibold text-slate-900">{item.name}</p>
+                    <p className="text-xs text-slate-500">
+                      {item.product_type === "component"
+                        ? `Komponen • ${item.category_name}`
+                        : `${item.capacity_wp} Wp • ${item.system_type}`}
+                    </p>
                   </div>
                   <span className="rounded-md bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-700">
-                    Sisa {pkg.stock}
+                    Sisa {item.stock}
                   </span>
                 </div>
               ))}

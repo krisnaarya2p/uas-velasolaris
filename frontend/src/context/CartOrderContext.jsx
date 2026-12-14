@@ -42,7 +42,7 @@ export function CartOrderProvider({ children }) {
 
   const resolvedBaseProductId =
     selectedBaseProductId &&
-    products.some((p) => Number(p.id) === Number(selectedBaseProductId))
+      products.some((p) => Number(p.id) === Number(selectedBaseProductId))
       ? Number(selectedBaseProductId)
       : products[0]?.id ?? null;
 
@@ -91,22 +91,37 @@ export function CartOrderProvider({ children }) {
   }, []);
 
   const refreshCart = useCallback(async () => {
+    if (currentUser?.role === "admin") {
+      setCart([]);
+      setCustomCartItems([]);
+      return [];
+    }
     const cartRes = await apiRequest("/api/cart");
     const mappedCart = (cartRes.cart?.items || []).map(mapCartItemFromApi);
     setCart(mappedCart);
     return mappedCart;
-  }, []);
+  }, [currentUser]);
 
-  const loadUserCartAndOrders = useCallback(async () => {
+  const refreshOrders = useCallback(async () => {
+    if (!currentUser || !localStorage.getItem("vs_token")) return [];
     const ordersPath =
       currentUser?.role === "admin" ? "/api/admin/orders" : "/api/orders";
-    const [cartRes, ordersRes] = await Promise.all([
-      apiRequest("/api/cart"),
-      apiRequest(ordersPath),
-    ]);
-    setCart((cartRes.cart?.items || []).map(mapCartItemFromApi));
-    setOrders((ordersRes.orders?.data || []).map(mapOrderFromApi));
-  }, [currentUser?.role]);
+    const ordersRes = await apiRequest(ordersPath);
+    const mapped = (ordersRes.orders?.data || []).map(mapOrderFromApi);
+    setOrders(mapped);
+    return mapped;
+  }, [currentUser]);
+
+  const loadUserCartAndOrders = useCallback(async () => {
+    if (currentUser?.role === "admin") {
+      setCart([]);
+      setCustomCartItems([]);
+      setDirectCheckoutItem(null);
+      await refreshOrders();
+      return;
+    }
+    await Promise.all([refreshCart(), refreshOrders()]);
+  }, [currentUser, refreshCart, refreshOrders]);
 
   useEffect(() => {
     if (!currentUser || !localStorage.getItem("vs_token")) {
@@ -145,19 +160,18 @@ export function CartOrderProvider({ children }) {
     };
 
     let title = baseProduct?.name || "Paket PLTS Custom";
-    let subtitle = `${
-      build?.totalWp ? `${Number(build.totalWp).toLocaleString("id-ID")} Wp • ` : ""
-    }${baseProduct?.category_name || "PLTS Off-Grid Hybrid"}`;
+    let subtitle = `${build?.totalWp ? `${Number(build.totalWp).toLocaleString("id-ID")} Wp • ` : ""
+      }${baseProduct?.category_name || "PLTS Off-Grid Hybrid"}`;
     let baseProductId = baseProduct?.id ? Number(baseProduct.id) : null;
     let productSnapshot = baseProduct
       ? {
-          id: baseProduct.id,
-          name: baseProduct.name,
-          img: baseProduct.img || null,
-          img_url: baseProduct.img_url || null,
-          updated_at: baseProduct.updated_at || null,
-          capacity_wp: baseProduct.capacity_wp || 0,
-        }
+        id: baseProduct.id,
+        name: baseProduct.name,
+        img: baseProduct.img || null,
+        img_url: baseProduct.img_url || null,
+        updated_at: baseProduct.updated_at || null,
+        capacity_wp: baseProduct.capacity_wp || 0,
+      }
       : { name: title };
 
     if (effectiveType === "component") {
@@ -175,8 +189,8 @@ export function CartOrderProvider({ children }) {
             c.key === "solar_panel"
               ? "Panel Surya"
               : c.key === "inverter"
-              ? "Inverter"
-              : "Baterai";
+                ? "Inverter"
+                : "Baterai";
           return `${c.qty}× ${shortName}`;
         });
         title = `Komponen Satuan (${shortParts.join(", ")})`;
@@ -194,11 +208,10 @@ export function CartOrderProvider({ children }) {
         .map((c) => `${c.qty}× ${c.name}`)
         .join(" • ");
     } else {
-      subtitle = `${
-        baseProduct?.capacity_wp
-          ? `${Number(baseProduct.capacity_wp).toLocaleString("id-ID")} Wp • `
-          : ""
-      }${baseProduct?.category_name || "Paket Standar"}`;
+      subtitle = `${baseProduct?.capacity_wp
+        ? `${Number(baseProduct.capacity_wp).toLocaleString("id-ID")} Wp • `
+        : ""
+        }${baseProduct?.category_name || "Paket Standar"}`;
     }
 
     return {
@@ -237,6 +250,10 @@ export function CartOrderProvider({ children }) {
   }, []);
 
   const addToCart = async (product, qty = 1) => {
+    if (currentUser?.role === "admin") {
+      alert("Akun Admin hanya dapat melihat produk dan tidak dapat membeli.");
+      return false;
+    }
     if (!localStorage.getItem("vs_token")) {
       alert(
         "Silakan Masuk atau Daftar akun terlebih dahulu untuk menambah ke keranjang."
@@ -257,6 +274,10 @@ export function CartOrderProvider({ children }) {
   };
 
   const addCustomToCart = (baseProduct, build, qty = 1) => {
+    if (currentUser?.role === "admin") {
+      alert("Akun Admin hanya dapat melihat produk dan tidak dapat membeli.");
+      return false;
+    }
     if (!localStorage.getItem("vs_token")) {
       alert(
         "Silakan Masuk atau Daftar akun terlebih dahulu untuk menambah ke keranjang."
@@ -277,9 +298,9 @@ export function CartOrderProvider({ children }) {
         return prev.map((item) =>
           item.custom_id === existing.custom_id
             ? {
-                ...item,
-                qty: Math.min(20, item.qty + snapshot.qty),
-              }
+              ...item,
+              qty: Math.min(20, item.qty + snapshot.qty),
+            }
             : item
         );
       }
@@ -414,6 +435,10 @@ export function CartOrderProvider({ children }) {
   );
 
   const addComponentToCart = (component, variant, qty = 1, note = "") => {
+    if (currentUser?.role === "admin") {
+      alert("Akun Admin hanya dapat melihat produk dan tidak dapat membeli.");
+      return false;
+    }
     if (!localStorage.getItem("vs_token")) {
       alert(
         "Silakan Masuk atau Daftar akun terlebih dahulu untuk menambah ke keranjang."
@@ -430,9 +455,9 @@ export function CartOrderProvider({ children }) {
         return prev.map((item) =>
           item.custom_id === existing.custom_id
             ? {
-                ...item,
-                qty: Math.min(snapshot.max_qty, item.qty + snapshot.qty),
-              }
+              ...item,
+              qty: Math.min(snapshot.max_qty, item.qty + snapshot.qty),
+            }
             : item
         );
       }
@@ -455,6 +480,10 @@ export function CartOrderProvider({ children }) {
     qty = 1,
     note = ""
   ) => {
+    if (currentUser?.role === "admin") {
+      alert("Akun Admin hanya dapat melihat produk dan tidak dapat membeli.");
+      return null;
+    }
     if (!component || !variant) return null;
     const snapshot = buildComponentSnapshot(component, variant, qty, note);
     const nextDirect = {
@@ -522,6 +551,7 @@ export function CartOrderProvider({ children }) {
     province,
     postalCode,
     paymentMethod,
+    shippingCourier = null,
     notes,
     baseProductId = null,
     customComponents: customPayload = null,
@@ -529,12 +559,18 @@ export function CartOrderProvider({ children }) {
     customItems = null,
     directCheckout = false,
   }) => {
+    if (currentUser?.role === "admin") {
+      throw new Error(
+        "Akun Admin hanya dapat melihat produk dan mengelola pesanan, tidak dapat membeli."
+      );
+    }
+
     const isDirect = Boolean(directCheckout || directItem);
     const apiCustomItems = directItem
       ? [toApiCustomItemPayload(directItem)]
       : Array.isArray(customItems) && customItems.length > 0
-      ? customItems.map(toApiCustomItemPayload)
-      : [];
+        ? customItems.map(toApiCustomItemPayload)
+        : [];
 
     const res = await apiRequest("/api/checkout", {
       method: "POST",
@@ -546,6 +582,7 @@ export function CartOrderProvider({ children }) {
         province,
         postal_code: postalCode,
         payment_method: paymentMethod || "transfer_manual",
+        ...(shippingCourier ? { shipping_courier: shippingCourier } : {}),
         notes,
         direct_checkout: isDirect,
         ...(apiCustomItems.length > 0 ? { custom_items: apiCustomItems } : {}),
@@ -557,9 +594,9 @@ export function CartOrderProvider({ children }) {
           : {}),
         ...(!isDirect && baseProductId && customPayload
           ? {
-              base_product_id: Number(baseProductId),
-              custom_components: customPayload,
-            }
+            base_product_id: Number(baseProductId),
+            custom_components: customPayload,
+          }
           : {}),
       }),
     });
@@ -580,18 +617,130 @@ export function CartOrderProvider({ children }) {
     return { ok: true, order: newOrder };
   };
 
-  // Meminta Snap Token pembayaran dari backend Laravel berdasarkan ID pesanan.
-  const createMidtransPayment = async (orderId) => {
+  // Meminta token pembayaran online dari backend berdasarkan ID pesanan.
+  const createMidtransPayment = useCallback(
+    async (orderId, { paymentMethod = null, forceNew = false } = {}) => {
+      if (!orderId) {
+        throw new Error("ID pesanan tidak ditemukan.");
+      }
+
+      const bodyPayload = {};
+      if (paymentMethod) bodyPayload.payment_method = paymentMethod;
+      if (forceNew) bodyPayload.force_new = true;
+
+      const res = await apiRequest(`/api/orders/${orderId}/payment`, {
+        method: "POST",
+        ...(Object.keys(bodyPayload).length > 0
+          ? { body: JSON.stringify(bodyPayload) }
+          : {}),
+      });
+
+      if (res?.payment_method) {
+        setOrders((prev) =>
+          prev.map((order) =>
+            Number(order.order_id) === Number(orderId)
+              ? {
+                  ...order,
+                  payment_method: res.payment_method,
+                  midtrans_payment_type: forceNew
+                    ? null
+                    : order.midtrans_payment_type,
+                  has_snap_token: Boolean(
+                    res.snap_token || order.has_snap_token
+                  ),
+                  payment_url: res.payment_url || order.payment_url,
+                }
+              : order
+          )
+        );
+      }
+
+      return res;
+    },
+    []
+  );
+
+  // Menyinkronkan status pembayaran langsung ke Midtrans API agar responsif di lokal/webhook delay.
+  const syncMidtransPayment = useCallback(async (orderId) => {
     if (!orderId) {
       throw new Error("ID pesanan tidak ditemukan.");
     }
 
-    const res = await apiRequest(`/api/orders/${orderId}/payment`, {
+    const res = await apiRequest(`/api/orders/${orderId}/payment/sync`, {
       method: "POST",
     });
+    const syncedOrder = res.order ? mapOrderFromApi(res.order) : null;
 
-    return res;
-  };
+    if (syncedOrder) {
+      setOrders((prev) =>
+        prev.map((order) =>
+          Number(order.order_id) === Number(syncedOrder.order_id)
+            ? syncedOrder
+            : order
+        )
+      );
+    }
+
+    return {
+      order: syncedOrder,
+      midtrans_status: res.midtrans_status || null,
+      message: res.message || "",
+    };
+  }, []);
+
+  // Membuka popup pembayaran online dan menyinkronkan status pesanan segera setelah selesai.
+  const openMidtransSnap = useCallback(
+    async (
+      orderId,
+      { paymentMethod = null, forceNew = false, onComplete } = {}
+    ) => {
+      if (!window.snap || typeof window.snap.pay !== "function") {
+        throw new Error(
+          "Layanan pembayaran online belum siap. Muat ulang halaman dan coba kembali."
+        );
+      }
+
+      const paymentResult = await createMidtransPayment(orderId, {
+        paymentMethod,
+        forceNew,
+      });
+      const snapToken = paymentResult?.token || paymentResult?.snap_token;
+
+      if (!snapToken) {
+        throw new Error(
+          "Sesi pembayaran belum diterima dari server. Pesanan Anda tersimpan sebagai belum dibayar."
+        );
+      }
+
+      const finalizeResult = async (resultType) => {
+        let syncResult = null;
+        try {
+          syncResult = await syncMidtransPayment(orderId);
+        } catch {
+          await refreshOrders().catch(() => { });
+        }
+        if (typeof onComplete === "function") {
+          onComplete({
+            resultType,
+            orderId,
+            order: syncResult?.order || null,
+            midtransStatus: syncResult?.midtrans_status || null,
+            message: syncResult?.message || "",
+          });
+        }
+      };
+
+      window.snap.pay(snapToken, {
+        onSuccess: () => finalizeResult("success"),
+        onPending: () => finalizeResult("pending"),
+        onError: () => finalizeResult("error"),
+        onClose: () => finalizeResult("closed"),
+      });
+
+      return paymentResult;
+    },
+    [createMidtransPayment, syncMidtransPayment, refreshOrders]
+  );
 
   const updateOrderStatus = async (orderId, status) => {
     const target = orders.find(
@@ -659,6 +808,7 @@ export function CartOrderProvider({ children }) {
         checkoutMode,
         setCheckoutMode,
         refreshCart,
+        refreshOrders,
         loadUserCartAndOrders,
         addToCart,
         addCustomToCart,
@@ -673,6 +823,8 @@ export function CartOrderProvider({ children }) {
         clearDirectCheckout,
         createOrder,
         createMidtransPayment,
+        syncMidtransPayment,
+        openMidtransSnap,
         updateOrderStatus,
         updateOrderPaymentStatus,
       }}

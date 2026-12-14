@@ -1,3 +1,4 @@
+import { resolveApiUrl } from "./api";
 import plts2600 from "../assets/products/plts-2600.jpg";
 import plts3900 from "../assets/products/plts-3900.jpg";
 import plts5200 from "../assets/products/plts-5200.jpg";
@@ -22,18 +23,26 @@ export function normalizeStorageUrl(urlOrPath) {
 
   const storageMatch = str.match(/\/storage\/.+$/);
   if (storageMatch) {
-    return storageMatch[0];
+    if (
+      str.startsWith("https://") ||
+      (str.startsWith("http://") &&
+        !str.startsWith("http://127.0.0.1") &&
+        !str.startsWith("http://localhost"))
+    ) {
+      return str;
+    }
+    return resolveApiUrl(storageMatch[0]);
   }
 
-  if (
-    str.startsWith("http://") ||
-    str.startsWith("https://") ||
-    str.startsWith("/")
-  ) {
+  if (str.startsWith("http://") || str.startsWith("https://")) {
     return str;
   }
 
-  return `/storage/${str.replace(/^\/+/, "")}`;
+  if (str.startsWith("/")) {
+    return str.startsWith("/storage/") ? resolveApiUrl(str) : str;
+  }
+
+  return resolveApiUrl(`/storage/${str.replace(/^\/+/, "")}`);
 }
 
 export function getProductFallbackImage(pkg) {
@@ -65,7 +74,7 @@ export function getProductImage(pkg) {
     normalizeStorageUrl(pkg?.img) ||
     getProductFallbackImage(pkg);
 
-  if (url && url.startsWith("/storage/") && pkg?.updated_at) {
+  if (url && url.includes("/storage/") && pkg?.updated_at) {
     const ts = new Date(pkg.updated_at).getTime();
     if (!Number.isNaN(ts)) {
       return `${url}?v=${ts}`;

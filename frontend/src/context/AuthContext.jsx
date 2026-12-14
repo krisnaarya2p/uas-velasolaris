@@ -44,11 +44,42 @@ export function AuthProvider({ children }) {
       .finally(() => setAuthLoading(false));
   }, []);
 
+  const sendRegisterOtp = async ({
+    name,
+    email,
+    phone,
+    password,
+    password_confirmation,
+  }) => {
+    try {
+      const res = await apiRequest("/api/register/send-otp", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          email,
+          phone,
+          password,
+          password_confirmation,
+        }),
+      });
+      return {
+        ok: true,
+        message: res.message,
+        deliveryMode: res.delivery_mode || "email",
+        email: res.email || email,
+      };
+    } catch (err) {
+      return { ok: false, message: err.message };
+    }
+  };
+
   const registerUser = async ({
     name,
     email,
+    phone,
     password,
     password_confirmation,
+    otp_code,
   }) => {
     try {
       const res = await apiRequest("/api/register", {
@@ -56,13 +87,19 @@ export function AuthProvider({ children }) {
         body: JSON.stringify({
           name,
           email,
+          phone,
           password,
           password_confirmation,
+          otp_code,
         }),
       });
       localStorage.setItem("vs_token", res.token);
       setCurrentUser(res.user);
-      return { ok: true, message: res.message };
+      return {
+        ok: true,
+        message: res.message,
+        user: res.user,
+      };
     } catch (err) {
       return { ok: false, message: err.message };
     }
@@ -73,6 +110,39 @@ export function AuthProvider({ children }) {
       const res = await apiRequest("/api/login", {
         method: "POST",
         body: JSON.stringify({ email, password }),
+      });
+      localStorage.setItem("vs_token", res.token);
+      setCurrentUser(res.user);
+      return { ok: true, message: res.message, user: res.user };
+    } catch (err) {
+      return { ok: false, message: err.message };
+    }
+  };
+
+  const loginWithGoogle = async (credential) => {
+    try {
+      const res = await apiRequest("/api/auth/google", {
+        method: "POST",
+        body: JSON.stringify({ credential }),
+      });
+      localStorage.setItem("vs_token", res.token);
+      setCurrentUser(res.user);
+      return {
+        ok: true,
+        message: res.message,
+        user: res.user,
+        isNewUser: Boolean(res.is_new_user),
+      };
+    } catch (err) {
+      return { ok: false, message: err.message };
+    }
+  };
+
+  const loginAdminWithGoogle = async (credential) => {
+    try {
+      const res = await apiRequest("/api/auth/google", {
+        method: "POST",
+        body: JSON.stringify({ credential, admin_only: true }),
       });
       localStorage.setItem("vs_token", res.token);
       setCurrentUser(res.user);
@@ -106,6 +176,25 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const updateProfile = async (payload) => {
+    try {
+      const res = await apiRequest("/api/profile", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      if (res.user) {
+        setCurrentUser(res.user);
+      }
+      return {
+        ok: true,
+        message: res.message || "Profil berhasil diperbarui.",
+        user: res.user,
+      };
+    } catch (err) {
+      return { ok: false, message: err.message };
+    }
+  };
+
   const logoutUser = async () => {
     try {
       await apiRequest("/api/logout", { method: "POST" });
@@ -125,9 +214,13 @@ export function AuthProvider({ children }) {
         currentUser,
         setCurrentUser,
         authLoading,
+        sendRegisterOtp,
         registerUser,
         loginUser,
+        loginWithGoogle,
         loginAdmin,
+        loginAdminWithGoogle,
+        updateProfile,
         logoutUser,
       }}
     >

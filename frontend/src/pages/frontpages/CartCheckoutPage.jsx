@@ -11,19 +11,22 @@ import {
   CreditCard,
   CheckCircle2,
   Zap,
+  Truck,
 } from "lucide-react";
 import { useAuth, useCartOrder } from "../../context/StoreContext";
 import { formatRupiah } from "../../utils/formatters";
+import {
+  SHIPPING_COURIERS,
+  getCourierCost,
+  getShippingCourierOption,
+} from "../../utils/shippingCouriers";
 import ProductImage from "../../components/ProductImage";
 import ComponentIllustration from "../../components/ComponentIllustration";
-
-const PAYMENT_METHODS = [
-  {
-    value: "midtrans",
-    label: "Midtrans – Pembayaran Online",
-    desc: "Pilih Virtual Account, QRIS, atau metode lain pada halaman pembayaran",
-  },
-];
+import {
+  PaymentBrandLogos,
+  PaymentMethodIcon,
+} from "../../components/PaymentMethodLogos";
+import { PAYMENT_METHODS } from "../../utils/paymentMethods";
 
 function QtyStepper({ qty, max, onChange }) {
   return (
@@ -65,24 +68,29 @@ export default function CartCheckoutPage() {
     removeCustomCartItem,
     clearDirectCheckout,
     createOrder,
-    createMidtransPayment,
     checkoutMode,
     setCheckoutMode,
   } = useCartOrder();
   const navigate = useNavigate();
 
   const [customerNameInput, setCustomerNameInput] = useState(null);
-  const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
-  const [city, setCity] = useState("");
-  const [province, setProvince] = useState("");
-  const [postalCode, setPostalCode] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("midtrans");
+  const [phoneInput, setPhoneInput] = useState(null);
+  const [addressInput, setAddressInput] = useState(null);
+  const [cityInput, setCityInput] = useState(null);
+  const [provinceInput, setProvinceInput] = useState(null);
+  const [postalCodeInput, setPostalCodeInput] = useState(null);
+  const [shippingCourierInput, setShippingCourierInput] = useState(null);
+  const [paymentMethod, setPaymentMethod] = useState("virtual_account");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   const customerName = customerNameInput ?? currentUser?.name ?? "";
+  const phone = phoneInput ?? currentUser?.phone ?? "";
+  const address = addressInput ?? currentUser?.address ?? "";
+  const city = cityInput ?? currentUser?.city ?? "";
+  const province = provinceInput ?? currentUser?.province ?? "";
+  const postalCode = postalCodeInput ?? currentUser?.postal_code ?? "";
 
   const isDirectMode = checkoutMode === "direct" && Boolean(directCheckoutItem);
   const hasCartItems = cart.length > 0 || customCartItems.length > 0;
@@ -102,6 +110,19 @@ export default function CartCheckoutPage() {
   const activeTotalPrice = isDirectMode
     ? directTotal
     : cartStandardTotal + cartCustomTotal;
+
+  const hasPackageInCheckout = isDirectMode
+    ? directCheckoutItem?.purchase_type === "package"
+    : cart.some(({ product }) => product?.product_type !== "component") ||
+      customCartItems.some((item) => item?.purchase_type === "package");
+  const shippingCourier =
+    shippingCourierInput ??
+    (hasPackageInCheckout ? "velasolaris_cargo" : "jne_reg");
+  const selectedCourierOption = getShippingCourierOption(shippingCourier);
+  const shippingCost = getCourierCost(shippingCourier, {
+    hasPackage: hasPackageInCheckout,
+  });
+  const grandTotal = activeTotalPrice + shippingCost;
 
   const updateDirectQty = (nextQty) => {
     if (!directCheckoutItem) return;
@@ -129,16 +150,7 @@ export default function CartCheckoutPage() {
       return;
     }
 
-    // Pastikan Snap.js sudah berhasil dimuat sebelum membuat pesanan.
-    if (!window.snap || typeof window.snap.pay !== "function") {
-      setError(
-        "Layanan pembayaran Midtrans belum siap. Muat ulang halaman dan coba kembali."
-      );
-      return;
-    }
-
     setSubmitting(true);
-    let createdOrder = null;
 
     try {
       const checkoutResult = isDirectMode
@@ -149,6 +161,7 @@ export default function CartCheckoutPage() {
             city: city.trim(),
             province: province.trim(),
             postalCode: postalCode.trim(),
+            shippingCourier,
             paymentMethod,
             notes: notes.trim(),
             directItem: directCheckoutItem,
@@ -161,13 +174,14 @@ export default function CartCheckoutPage() {
             city: city.trim(),
             province: province.trim(),
             postalCode: postalCode.trim(),
+            shippingCourier,
             paymentMethod,
             notes: notes.trim(),
             customItems: customCartItems,
             directCheckout: false,
           });
 
-      createdOrder = checkoutResult?.order;
+      const createdOrder = checkoutResult?.order;
       const orderId = createdOrder?.order_id;
 
       if (!orderId) {
@@ -176,57 +190,50 @@ export default function CartCheckoutPage() {
         );
       }
 
-      // Minta Snap Token ke backend Laravel untuk pesanan yang baru dibuat.
-      const paymentResult = await createMidtransPayment(orderId);
-      const snapToken = paymentResult?.token || paymentResult?.snap_token;
-
-      if (!snapToken) {
-        throw new Error(
-          "Token pembayaran tidak diterima dari server. Pesanan tersimpan sebagai belum dibayar."
-        );
-      }
-
-      // Snap akan menampilkan pilihan pembayaran yang tersedia di akun Midtrans.
-      window.snap.pay(snapToken, {
-        onSuccess: () => {
-          navigate("/orders", {
-            state: { paymentResult: "success", orderId },
-          });
-        },
-        onPending: () => {
-          navigate("/orders", {
-            state: { paymentResult: "pending", orderId },
-          });
-        },
-        onError: () => {
-          navigate("/orders", {
-            state: { paymentResult: "error", orderId },
-          });
-        },
-        onClose: () => {
-          // Menutup popup tidak membatalkan pesanan; status tetap menunggu pembayaran.
-          navigate("/orders", {
-            state: { paymentResult: "closed", orderId },
-          });
+      navigate(`/orders/${orderId}/payment`, {
+        replace: true,
+        state: {
+          order: createdOrder,
+          justCreated: true,
         },
       });
     } catch (err) {
-      if (createdOrder?.order_id) {
-        // Pesanan sudah tersimpan; arahkan ke riwayat agar customer dapat melihatnya.
-        navigate("/orders", {
-          state: {
-            paymentResult: "error",
-            orderId: createdOrder.order_id,
-            message: err.message,
-          },
-        });
-      } else {
-        setError(err.message || "Terjadi kesalahan saat membuat pesanan.");
-      }
+      setError(err.message || "Terjadi kesalahan saat membuat pesanan.");
     } finally {
       setSubmitting(false);
     }
   };
+
+  if (currentUser?.role === "admin") {
+    return (
+      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-10 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+          <ShieldCheck className="h-6 w-6" />
+        </div>
+        <h1 className="mt-4 text-xl font-bold text-slate-900">
+          Keranjang Tidak Tersedia untuk Admin
+        </h1>
+        <p className="mt-1.5 text-sm text-slate-600">
+          Akun Admin hanya dapat melihat katalog produk dan mengelola data di
+          Admin Panel tanpa melakukan pembelian.
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <Link
+            to="/admin"
+            className="rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-amber-400"
+          >
+            Kembali ke Admin Panel
+          </Link>
+          <Link
+            to="/"
+            className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            Lihat Katalog
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!isDirectMode && !hasCartItems) {
     return (
@@ -623,7 +630,7 @@ export default function CartCheckoutPage() {
                   type="text"
                   required
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => setPhoneInput(e.target.value)}
                   placeholder="08xxxxxxxxxx"
                   className={inputClass}
                 />
@@ -631,14 +638,24 @@ export default function CartCheckoutPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                Alamat Lengkap Lokasi Pemasangan
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Alamat Lengkap Lokasi Pemasangan
+                </label>
+                {currentUser && (
+                  <Link
+                    to="/profile?tab=alamat"
+                    className="text-[11px] font-semibold text-amber-700 hover:underline"
+                  >
+                    Kelola alamat tersimpan →
+                  </Link>
+                )}
+              </div>
               <textarea
                 rows={2}
                 required
                 value={address}
-                onChange={(e) => setAddress(e.target.value)}
+                onChange={(e) => setAddressInput(e.target.value)}
                 placeholder="Contoh: Jl. Ahmad Yani No. 10, Kec. Buleleng"
                 className={inputClass}
               />
@@ -653,7 +670,7 @@ export default function CartCheckoutPage() {
                   type="text"
                   required
                   value={city}
-                  onChange={(e) => setCity(e.target.value)}
+                  onChange={(e) => setCityInput(e.target.value)}
                   placeholder="Singaraja / Denpasar"
                   className={inputClass}
                 />
@@ -666,7 +683,7 @@ export default function CartCheckoutPage() {
                   type="text"
                   required
                   value={province}
-                  onChange={(e) => setProvince(e.target.value)}
+                  onChange={(e) => setProvinceInput(e.target.value)}
                   placeholder="Bali"
                   className={inputClass}
                 />
@@ -679,7 +696,7 @@ export default function CartCheckoutPage() {
                   type="text"
                   required
                   value={postalCode}
-                  onChange={(e) => setPostalCode(e.target.value)}
+                  onChange={(e) => setPostalCodeInput(e.target.value)}
                   placeholder="81112"
                   className={inputClass}
                 />
@@ -798,11 +815,90 @@ export default function CartCheckoutPage() {
             )}
           </div>
 
+          {/* Pilih Jasa Pengiriman */}
+          <div className="space-y-2.5 border-t border-slate-100 pt-4">
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+              <Truck className="h-3.5 w-3.5 text-slate-400" />
+              <span>Pilih Jasa Pengiriman</span>
+            </label>
+
+            <div className="grid gap-2">
+              {SHIPPING_COURIERS.map((courier) => {
+                const active = shippingCourier === courier.value;
+                const fee = getCourierCost(courier.value, {
+                  hasPackage: hasPackageInCheckout,
+                });
+
+                return (
+                  <label
+                    key={courier.value}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition ${
+                      active
+                        ? "border-amber-400 bg-amber-50/40 ring-1 ring-amber-400/30"
+                        : "border-slate-200 bg-white hover:border-slate-300"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="shippingCourier"
+                      value={courier.value}
+                      checked={active}
+                      onChange={(e) => setShippingCourierInput(e.target.value)}
+                      className="sr-only"
+                    />
+                    <span
+                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                        active
+                          ? "border-amber-200 bg-amber-500 text-slate-950"
+                          : "border-slate-200 bg-slate-50 text-slate-500"
+                      }`}
+                    >
+                      <Truck className="h-4 w-4" />
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-slate-900">
+                          {courier.name}
+                        </p>
+                        <span
+                          className={`shrink-0 text-xs font-bold tabular-nums ${
+                            fee === 0 ? "text-emerald-700" : "text-slate-900"
+                          }`}
+                        >
+                          {fee === 0 ? "Gratis" : formatRupiah(fee)}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700">
+                          {courier.eta}
+                        </span>
+                        <span>• {courier.desc}</span>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                        active
+                          ? "border-amber-500 bg-amber-500 text-white"
+                          : "border-slate-300 bg-white"
+                      }`}
+                    >
+                      {active && (
+                        <CheckCircle2 className="h-3 w-3 text-slate-950" />
+                      )}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Pilih Metode Pembayaran */}
-          <div className="space-y-2 border-t border-slate-100 pt-4">
+          <div className="space-y-2.5 border-t border-slate-100 pt-4">
             <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
               <CreditCard className="h-3.5 w-3.5 text-slate-400" />
-              <span>Metode Pembayaran</span>
+              <span>Pilih Metode Pembayaran</span>
             </label>
             <div className="space-y-2">
               {PAYMENT_METHODS.map((pm) => {
@@ -812,20 +908,28 @@ export default function CartCheckoutPage() {
                     key={pm.value}
                     type="button"
                     onClick={() => setPaymentMethod(pm.value)}
-                    className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
+                    className={`flex w-full items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition ${
                       active
                         ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-500/25"
                         : "border-slate-200 bg-white hover:border-slate-300"
                     }`}
                   >
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">
-                        {pm.label}
-                      </p>
-                      <p className="text-[11px] text-slate-500">{pm.desc}</p>
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <PaymentMethodIcon method={pm.value} active={active} />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div>
+                          <p className="text-xs font-bold text-slate-900">
+                            {pm.label}
+                          </p>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+                            {pm.desc}
+                          </p>
+                        </div>
+                        <PaymentBrandLogos method={pm.value} />
+                      </div>
                     </div>
                     <CheckCircle2
-                      className={`h-4 w-4 shrink-0 ${
+                      className={`mt-0.5 h-4 w-4 shrink-0 ${
                         active ? "text-amber-600" : "text-slate-200"
                       }`}
                     />
@@ -837,9 +941,21 @@ export default function CartCheckoutPage() {
 
           {/* Total Biaya */}
           <div className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/80 p-4 text-sm">
-            <div className="flex justify-between text-xs text-slate-600">
-              <span>Biaya Survei & Pengiriman</span>
-              <span className="font-semibold text-emerald-700">Gratis</span>
+            <div className="flex justify-between gap-2 text-xs text-slate-600">
+              <span>Subtotal Produk</span>
+              <span className="font-semibold text-slate-900 tabular-nums">
+                {formatRupiah(activeTotalPrice)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2 text-xs text-slate-600">
+              <span>Pengiriman ({selectedCourierOption.name})</span>
+              <span
+                className={`font-semibold tabular-nums ${
+                  shippingCost === 0 ? "text-emerald-700" : "text-slate-900"
+                }`}
+              >
+                {shippingCost === 0 ? "Gratis" : formatRupiah(shippingCost)}
+              </span>
             </div>
 
             <div className="flex items-center justify-between border-t border-slate-200 pt-2.5">
@@ -847,7 +963,7 @@ export default function CartCheckoutPage() {
                 Total Pembayaran
               </span>
               <span className="text-xl font-bold tracking-tight text-slate-900 tabular-nums">
-                {formatRupiah(activeTotalPrice)}
+                {formatRupiah(grandTotal)}
               </span>
             </div>
           </div>
@@ -863,8 +979,13 @@ export default function CartCheckoutPage() {
             disabled={!canSubmit}
             className="w-full rounded-xl bg-amber-500 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-amber-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {submitting ? "Menyiapkan Pembayaran..." : "Buat Pesanan & Bayar"}
+            {submitting ? "Membuat Pesanan..." : "Buat Pesanan"}
           </button>
+
+          <p className="text-center text-[11px] leading-relaxed text-slate-500">
+            Langkah berikutnya: Anda akan menuju halaman Konfirmasi Pembayaran
+            untuk menyelesaikan transaksi.
+          </p>
 
           <p className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />

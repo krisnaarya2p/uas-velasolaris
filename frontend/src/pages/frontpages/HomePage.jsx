@@ -8,7 +8,7 @@ import {
   Package,
   Boxes,
 } from "lucide-react";
-import { useCatalog } from "../../context/StoreContext";
+import { useAuth, useCatalog } from "../../context/StoreContext";
 import PackageCard from "../../components/PackageCard";
 import ComponentCard from "../../components/ComponentCard";
 import {
@@ -23,7 +23,9 @@ const ITEMS_PER_PAGE = 3;
 const COMPONENTS_PER_PAGE = 6;
 
 export default function HomePage() {
+  const { currentUser } = useAuth();
   const { products, reviews } = useCatalog();
+  const isAdmin = currentUser?.role === "admin";
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const [searchQuery, setSearchQuery] = useState("");
@@ -61,7 +63,17 @@ export default function HomePage() {
     }
   }, [location.hash, location.search]);
 
-  const filtered = products.filter((p) => {
+  const packageProducts = useMemo(
+    () => products.filter((p) => p.product_type !== "component"),
+    [products]
+  );
+
+  const componentProducts = useMemo(() => {
+    const fromDb = products.filter((p) => p.product_type === "component");
+    return fromDb.length > 0 ? fromDb : COMPONENT_PRODUCTS;
+  }, [products]);
+
+  const filtered = packageProducts.filter((p) => {
     const query = searchQuery.trim().toLowerCase();
     return (
       query === "" ||
@@ -74,18 +86,22 @@ export default function HomePage() {
     );
   });
 
-  const filteredComponents = COMPONENT_PRODUCTS.filter((comp) => {
+  const filteredComponents = componentProducts.filter((comp) => {
     const matchesCategory =
       componentCategory === "Semua" || comp.category === componentCategory;
     const query = componentQuery.trim().toLowerCase();
     const matchesQuery =
       query === "" ||
       comp.name.toLowerCase().includes(query) ||
-      comp.subCategory.toLowerCase().includes(query) ||
-      comp.category.toLowerCase().includes(query) ||
-      comp.summary.toLowerCase().includes(query) ||
-      comp.specs.some((s) => s.value.toLowerCase().includes(query)) ||
-      comp.variants.some((v) => v.label.toLowerCase().includes(query));
+      (comp.subCategory && comp.subCategory.toLowerCase().includes(query)) ||
+      (comp.category && comp.category.toLowerCase().includes(query)) ||
+      (comp.summary && comp.summary.toLowerCase().includes(query)) ||
+      (comp.specs || []).some((s) =>
+        String(s.value || "").toLowerCase().includes(query)
+      ) ||
+      (comp.variants || []).some((v) =>
+        String(v.label || "").toLowerCase().includes(query)
+      );
     return matchesCategory && matchesQuery;
   });
 
@@ -184,12 +200,21 @@ export default function HomePage() {
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
-            <Link
-              to="/consultation"
-              className="rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-semibold text-slate-950 shadow-sm transition hover:bg-amber-400 active:scale-[0.98] sm:text-sm"
-            >
-              Konsultasi Kebutuhan Daya
-            </Link>
+            {isAdmin ? (
+              <Link
+                to="/admin/products"
+                className="rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-semibold text-slate-950 shadow-sm transition hover:bg-amber-400 active:scale-[0.98] sm:text-sm"
+              >
+                Kelola Katalog Admin
+              </Link>
+            ) : (
+              <Link
+                to="/consultation"
+                className="rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-semibold text-slate-950 shadow-sm transition hover:bg-amber-400 active:scale-[0.98] sm:text-sm"
+              >
+                Konsultasi Kebutuhan Daya
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -273,7 +298,7 @@ export default function HomePage() {
                         : "bg-slate-200/80 text-slate-600"
                     }`}
                   >
-                    {products.length}
+                    {packageProducts.length}
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500">
@@ -329,7 +354,7 @@ export default function HomePage() {
                         : "bg-slate-200/80 text-slate-600"
                     }`}
                   >
-                    {COMPONENT_PRODUCTS.length}
+                    {componentProducts.length}
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500">
@@ -380,8 +405,8 @@ export default function HomePage() {
               {COMPONENT_CATEGORIES.map((cat) => {
                 const count =
                   cat === "Semua"
-                    ? COMPONENT_PRODUCTS.length
-                    : COMPONENT_PRODUCTS.filter((c) => c.category === cat).length;
+                    ? componentProducts.length
+                    : componentProducts.filter((c) => c.category === cat).length;
                 const active = componentCategory === cat;
                 return (
                   <button

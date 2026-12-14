@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Truck,
 } from "lucide-react";
-import { useCartOrder } from "../../context/StoreContext";
+import { useAuth, useCartOrder, useCatalog } from "../../context/StoreContext";
 import {
   findComponentBySlug,
   getComponentVariant,
@@ -22,13 +22,21 @@ import CartIconButton from "../../components/CartIconButton";
 export default function ComponentDetailPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
+  const { currentUser } = useAuth();
+  const { products } = useCatalog();
   const {
     addComponentToCart,
     startComponentDirectCheckout,
     setCheckoutMode,
   } = useCartOrder();
+  const isAdmin = currentUser?.role === "admin";
 
-  const component = useMemo(() => findComponentBySlug(slug), [slug]);
+  const component = useMemo(() => {
+    const sqlComp = products.find(
+      (item) => item.product_type === "component" && item.slug === slug
+    );
+    return sqlComp || findComponentBySlug(slug);
+  }, [products, slug]);
 
   const [selectedVariantBySlug, setSelectedVariantBySlug] = useState({});
   const [activeTab, setActiveTab] = useState("detail"); // "detail" | "specs"
@@ -322,128 +330,182 @@ export default function ComponentDetailPage() {
           </div>
         </div>
 
-        {/* Kanan Sticky: Atur Jumlah & Catatan */}
+        {/* Kanan Sticky: Atur Jumlah & Catatan (atau Pratinjau Admin) */}
         <aside className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 lg:sticky lg:top-24 lg:col-span-4 xl:col-span-3">
-          <h2 className="text-sm font-bold text-slate-900">
-            Atur jumlah dan catatan
-          </h2>
+          {isAdmin ? (
+            <>
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                  Mode Pratinjau Admin
+                </span>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Informasi Stok &amp; Varian
+                </h2>
+                <p className="text-xs leading-relaxed text-slate-500">
+                  Akun Admin hanya dapat melihat rincian komponen tanpa fitur
+                  keranjang atau pembelian.
+                </p>
+              </div>
 
-          <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
-            Varian:{" "}
-            <strong className="text-slate-900">{selectedVariant.label}</strong>
-          </div>
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Varian Dipilih</span>
+                  <span className="text-right font-semibold text-slate-900">
+                    {selectedVariant.label}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 border-t border-slate-200/70 pt-2">
+                  <span className="text-slate-500">Harga Satuan</span>
+                  <span className="font-bold text-slate-900 tabular-nums">
+                    {formatRupiah(selectedVariant.price)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 border-t border-slate-200/70 pt-2">
+                  <span className="text-slate-500">Stok Tersedia</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">
+                    {component.stock} {component.unitLabel}
+                  </span>
+                </div>
+              </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <div className="inline-flex h-10 items-center rounded-xl border border-slate-300 bg-white">
-              <button
-                type="button"
-                disabled={isOutOfStock || safeQty <= 1}
-                onClick={() => setQty(Math.max(1, safeQty - 1))}
-                className="p-2 text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                aria-label="Kurangi jumlah"
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <input
-                type="number"
-                min={1}
-                max={maxStock}
-                disabled={isOutOfStock}
-                value={safeQty}
-                onChange={(e) =>
-                  setQty(
-                    Math.max(1, Math.min(maxStock, Number(e.target.value) || 1))
-                  )
-                }
-                className="w-11 border-x border-slate-200 py-1.5 text-center text-sm font-semibold text-slate-900 tabular-nums focus:outline-none disabled:bg-slate-50"
-              />
-              <button
-                type="button"
-                disabled={isOutOfStock || safeQty >= maxStock}
-                onClick={() => setQty(Math.min(maxStock, safeQty + 1))}
-                className="p-2 text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                aria-label="Tambah jumlah"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-600">
-              Stok Total:{" "}
-              <strong className="text-slate-900 tabular-nums">
-                {component.stock}
-              </strong>
-            </p>
-          </div>
-
-          <div>
-            {noteOpen || note ? (
-              <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Contoh: Warna merah, kirim pagi"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-              />
-            ) : (
-              <button
-                type="button"
-                onClick={() => setNoteOpen(true)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 hover:underline"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                <span>Tambah Catatan</span>
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center justify-between border-t border-slate-100 pt-3">
-            <span className="text-xs font-medium text-slate-500">Subtotal</span>
-            <span className="text-lg font-bold text-slate-900 tabular-nums">
-              {formatRupiah(subtotal)}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <CartIconButton
-              size="lg"
-              disabled={isOutOfStock}
-              onAdd={handleAddToCart}
-              title={isOutOfStock ? "Stok habis" : "Masukkan ke keranjang"}
-            />
-            <button
-              type="button"
-              disabled={isOutOfStock}
-              onClick={handleCheckout}
-              className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-amber-500 px-4 text-sm font-semibold text-slate-950 transition hover:bg-amber-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isOutOfStock ? "Stok Habis" : "Checkout"}
-            </button>
-          </div>
-
-          {cartFeedback && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
-              <span>{cartFeedback}</span>
               <Link
-                to="/cart"
-                onClick={() => setCheckoutMode("cart")}
-                className="shrink-0 font-semibold text-emerald-900 underline"
+                to="/admin/products?tab=komponen"
+                className="inline-flex h-10 w-full items-center justify-center rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white transition hover:bg-slate-800"
               >
-                Lihat
+                Kelola Komponen di Admin
               </Link>
-            </div>
-          )}
+            </>
+          ) : (
+            <>
+              <h2 className="text-sm font-bold text-slate-900">
+                Atur jumlah dan catatan
+              </h2>
 
-          <div className="space-y-2 border-t border-slate-100 pt-3 text-[11px] text-slate-500">
-            <p className="flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-              <span>Spesifikasi diverifikasi sesuai standar PLTS</span>
-            </p>
-            <p className="flex items-center gap-1.5">
-              <Truck className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              <span>Gratis konsultasi kompatibilitas komponen</span>
-            </p>
-          </div>
+              <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
+                Varian:{" "}
+                <strong className="text-slate-900">
+                  {selectedVariant.label}
+                </strong>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="inline-flex h-10 items-center rounded-xl border border-slate-300 bg-white">
+                  <button
+                    type="button"
+                    disabled={isOutOfStock || safeQty <= 1}
+                    onClick={() => setQty(Math.max(1, safeQty - 1))}
+                    className="p-2 text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label="Kurangi jumlah"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={maxStock}
+                    disabled={isOutOfStock}
+                    value={safeQty}
+                    onChange={(e) =>
+                      setQty(
+                        Math.max(
+                          1,
+                          Math.min(maxStock, Number(e.target.value) || 1)
+                        )
+                      )
+                    }
+                    className="w-11 border-x border-slate-200 py-1.5 text-center text-sm font-semibold text-slate-900 tabular-nums focus:outline-none disabled:bg-slate-50"
+                  />
+                  <button
+                    type="button"
+                    disabled={isOutOfStock || safeQty >= maxStock}
+                    onClick={() => setQty(Math.min(maxStock, safeQty + 1))}
+                    className="p-2 text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label="Tambah jumlah"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <p className="text-xs text-slate-600">
+                  Stok Total:{" "}
+                  <strong className="text-slate-900 tabular-nums">
+                    {component.stock}
+                  </strong>
+                </p>
+              </div>
+
+              <div>
+                {noteOpen || note ? (
+                  <input
+                    type="text"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Contoh: Warna merah, kirim pagi"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setNoteOpen(true)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 hover:underline"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Tambah Catatan</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+                <span className="text-xs font-medium text-slate-500">
+                  Subtotal
+                </span>
+                <span className="text-lg font-bold text-slate-900 tabular-nums">
+                  {formatRupiah(subtotal)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <CartIconButton
+                  size="lg"
+                  disabled={isOutOfStock}
+                  onAdd={handleAddToCart}
+                  title={isOutOfStock ? "Stok habis" : "Masukkan ke keranjang"}
+                />
+                <button
+                  type="button"
+                  disabled={isOutOfStock}
+                  onClick={handleCheckout}
+                  className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-amber-500 px-4 text-sm font-semibold text-slate-950 transition hover:bg-amber-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isOutOfStock ? "Stok Habis" : "Checkout"}
+                </button>
+              </div>
+
+              {cartFeedback && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                  <span>{cartFeedback}</span>
+                  <Link
+                    to="/cart"
+                    onClick={() => setCheckoutMode("cart")}
+                    className="shrink-0 font-semibold text-emerald-900 underline"
+                  >
+                    Lihat
+                  </Link>
+                </div>
+              )}
+
+              <div className="space-y-2 border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+                <p className="flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  <span>Spesifikasi diverifikasi sesuai standar PLTS</span>
+                </p>
+                <p className="flex items-center gap-1.5">
+                  <Truck className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <span>Gratis konsultasi kompatibilitas komponen</span>
+                </p>
+              </div>
+            </>
+          )}
         </aside>
       </div>
     </div>

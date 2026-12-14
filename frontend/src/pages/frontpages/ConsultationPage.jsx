@@ -5,6 +5,7 @@ import {
   BatteryCharging,
   CheckCircle2,
   Cpu,
+  ExternalLink,
   ShieldCheck,
   Sun,
   Zap,
@@ -12,6 +13,10 @@ import {
 import { useAuth, useCatalog, useEngagement } from "../../context/StoreContext";
 import { formatRupiah } from "../../utils/formatters";
 import { toProductSlug } from "../../utils/productSlug";
+import {
+  buildConsultationWhatsAppMessage,
+  buildWhatsAppUrl,
+} from "../../utils/whatsapp";
 import ProductImage from "../../components/ProductImage";
 
 export default function ConsultationPage() {
@@ -29,12 +34,14 @@ export default function ConsultationPage() {
 
   const [nameInput, setNameInput] = useState(null);
   const [emailInput, setEmailInput] = useState(null);
-  const [phone, setPhone] = useState("");
+  const [phoneInput, setPhoneInput] = useState(null);
   const [monthlyBill, setMonthlyBill] = useState("");
   const [customMessage, setCustomMessage] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [consultSaved, setConsultSaved] = useState(false);
   const [consultError, setConsultError] = useState("");
+  const [lastWhatsappUrl, setLastWhatsappUrl] = useState("");
+  const [waPopupBlocked, setWaPopupBlocked] = useState(false);
 
   const resolvedPkg = useMemo(() => {
     if (!products.length) return null;
@@ -81,6 +88,7 @@ export default function ConsultationPage() {
   const isPackageShown = Boolean(resolvedPkg) && (!customMode || hasPreselectedPackage);
   const nameValue = nameInput ?? currentUser?.name ?? "";
   const emailValue = emailInput ?? currentUser?.email ?? "";
+  const phoneValue = phoneInput ?? currentUser?.phone ?? "";
 
   const defaultMessage = useMemo(() => {
     if (!isPackageShown || !resolvedPkg) {
@@ -112,6 +120,7 @@ export default function ConsultationPage() {
     e.preventDefault();
     setConsultError("");
     setConsultSaved(false);
+    setWaPopupBlocked(false);
 
     if (!currentUser || !localStorage.getItem("vs_token")) {
       setConsultError("Silakan Masuk terlebih dahulu untuk mengirim konsultasi.");
@@ -119,22 +128,44 @@ export default function ConsultationPage() {
     }
 
     const activePkg = isPackageShown ? resolvedPkg : null;
+    const trimmedName = nameValue.trim();
+    const trimmedEmail = emailValue.trim();
+    const trimmedPhone = phoneValue.trim();
+    const trimmedMessage = messageValue.trim();
+    const billAmount = monthlyBill ? Number(monthlyBill) : null;
 
     setIsSubmitting(true);
     try {
       await addConsultation({
-        customer_name: nameValue.trim(),
-        email: emailValue.trim(),
-        phone: phone.trim(),
-        monthly_electricity_bill: monthlyBill ? Number(monthlyBill) : null,
+        customer_name: trimmedName,
+        email: trimmedEmail,
+        phone: trimmedPhone,
+        monthly_electricity_bill: billAmount,
         product_id: activePkg?.id || null,
         system_type: activePkg?.system_type || null,
-        message: messageValue.trim(),
+        message: trimmedMessage,
       });
-      setPhone("");
+
+      const waMessage = buildConsultationWhatsAppMessage({
+        customerName: trimmedName,
+        email: trimmedEmail,
+        phone: trimmedPhone,
+        monthlyBill: billAmount,
+        packageItem: activePkg,
+        message: trimmedMessage,
+      });
+      const waUrl = buildWhatsAppUrl(waMessage);
+      setLastWhatsappUrl(waUrl);
+
+      setPhoneInput("");
       setMonthlyBill("");
       setCustomMessage("");
       setConsultSaved(true);
+
+      const openedWindow = window.open(waUrl, "_blank", "noopener,noreferrer");
+      if (!openedWindow) {
+        setWaPopupBlocked(true);
+      }
     } catch (err) {
       setConsultError(err.message || "Gagal mengirim permintaan konsultasi.");
     } finally {
@@ -386,8 +417,8 @@ export default function ConsultationPage() {
                   id="consult-phone"
                   type="text"
                   required
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  value={phoneValue}
+                  onChange={(e) => setPhoneInput(e.target.value)}
                   placeholder="08xxxxxxxxxx"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
                 />
@@ -444,28 +475,43 @@ export default function ConsultationPage() {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="inline-flex items-center justify-center rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {isSubmitting ? "Mengirim..." : "Kirim Konsultasi"}
+                {isSubmitting ? "Mengirim..." : "Kirim & Chat WhatsApp Admin"}
               </button>
               <span className="text-xs text-slate-500">
-                Respon tim teknis dalam hari kerja via WhatsApp &amp; Riwayat
-                Konsultasi.
+                Tercatat di Riwayat Konsultasi dan langsung terhubung ke WhatsApp
+                Admin.
               </span>
             </div>
 
             {consultSaved && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
                 <span>
-                  Permintaan konsultasi berhasil dikirim dan tercatat di Riwayat.
+                  {waPopupBlocked
+                    ? "Konsultasi tercatat di Riwayat. Jika WhatsApp belum terbuka otomatis, klik tombol Buka WhatsApp."
+                    : "Konsultasi tercatat di Riwayat dan diteruskan ke WhatsApp Admin."}
                 </span>
-                <Link
-                  to="/orders"
-                  className="inline-flex items-center gap-1 font-bold text-emerald-900 underline underline-offset-2"
-                >
-                  Lihat Riwayat
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+                <div className="flex flex-wrap items-center gap-3">
+                  {lastWhatsappUrl && (
+                    <a
+                      href={lastWhatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white transition hover:bg-emerald-700"
+                    >
+                      <span>Buka WhatsApp</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                  <Link
+                    to="/orders?tab=konsultasi"
+                    className="inline-flex items-center gap-1 font-bold text-emerald-900 underline underline-offset-2"
+                  >
+                    Lihat Riwayat
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
               </div>
             )}
           </form>

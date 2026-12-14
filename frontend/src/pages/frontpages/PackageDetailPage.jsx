@@ -540,13 +540,28 @@ export default function PackageDetailPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleConsultPackage}
-            className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-amber-500 px-4 text-sm font-bold text-slate-950 transition hover:bg-amber-400 active:scale-[0.99]"
-          >
-            Konsultasi
-          </button>
+          {currentUser?.role === "admin" ? (
+            <div className="space-y-3">
+              <p className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+                Mode Pratinjau Admin aktif. Anda hanya dapat meninjau spesifikasi
+                dan stok paket tanpa melakukan pemesanan.
+              </p>
+              <Link
+                to="/admin/products"
+                className="inline-flex h-10 w-full items-center justify-center rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white transition hover:bg-slate-800"
+              >
+                Kelola Paket di Admin
+              </Link>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleConsultPackage}
+              className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-amber-500 px-4 text-sm font-bold text-slate-950 transition hover:bg-amber-400 active:scale-[0.99]"
+            >
+              Konsultasi
+            </button>
+          )}
 
           <div className="space-y-2 border-t border-slate-100 pt-3 text-[11px] text-slate-500">
             <p className="flex items-center gap-1.5">

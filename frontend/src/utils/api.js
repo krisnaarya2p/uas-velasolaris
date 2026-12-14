@@ -1,3 +1,17 @@
+export const API_BASE_URL = (
+    import.meta.env.VITE_API_BASE_URL || ""
+).replace(/\/+$/, "");
+
+export function resolveApiUrl(path = "") {
+    const value = String(path || "");
+    if (!value) return API_BASE_URL || "";
+    if (value.startsWith("http://") || value.startsWith("https://")) {
+        return value;
+    }
+    const normalizedPath = value.startsWith("/") ? value : `/${value}`;
+    return `${API_BASE_URL}${normalizedPath}`;
+}
+
 export async function apiRequest(path, options = {}) {
     const token = localStorage.getItem("vs_token");
     const headers = {
@@ -9,7 +23,7 @@ export async function apiRequest(path, options = {}) {
         ...options.headers,
     };
 
-    const res = await fetch(path, { ...options, headers });
+    const res = await fetch(resolveApiUrl(path), { ...options, headers });
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
@@ -32,6 +46,25 @@ export const ORDER_STATUS_LABELS = {
     completed: "Selesai",
     cancelled: "Dibatalkan",
 };
+
+export const COMPONENT_ORDER_STATUS_LABELS = {
+    pending: "Menunggu Diproses",
+    processing: "Sedang Dikemas",
+    shipped: "Dalam Pengiriman",
+    completed: "Selesai",
+    cancelled: "Dibatalkan",
+};
+
+export function getOrderStatusLabelsMap(orderScope = "package") {
+    return orderScope === "component"
+        ? COMPONENT_ORDER_STATUS_LABELS
+        : ORDER_STATUS_LABELS;
+}
+
+export function getOrderStatusLabel(rawStatus, orderScope = "package") {
+    const labels = getOrderStatusLabelsMap(orderScope);
+    return labels[rawStatus] || rawStatus;
+}
 
 export const PAYMENT_STATUS_LABELS = {
     unpaid: "Belum Dibayar",
@@ -59,6 +92,12 @@ export function mapCategoryFromApi(item) {
 // Menerjemahkan format JSON Laravel -> format kartu produk frontend
 export function mapProductFromApi(item) {
     const specs = item.specifications || {};
+    const productType =
+        item.product_type === "component" ||
+        specs.variants ||
+        specs.specs_list
+            ? "component"
+            : "package";
     const capacityMatch = item.name?.replace(/\./g, "").match(/(\d+)\s*wp/i);
 
     const formatSpecPart = (label, count) => {
@@ -66,10 +105,61 @@ export function mapProductFromApi(item) {
         return count ? `${count}x ${label}` : label;
     };
 
+    if (productType === "component") {
+        const variantsList =
+            Array.isArray(specs.variants) && specs.variants.length > 0
+                ? specs.variants.map((v, idx) => ({
+                      key: String(v.key || `varian-${idx + 1}`),
+                      label: String(v.label || item.name),
+                      price: Number(v.price ?? item.price ?? 0),
+                  }))
+                : [
+                      {
+                          key: "standard",
+                          label: specs.short_name || item.name,
+                          price: Number(item.price || 0),
+                      },
+                  ];
+
+        const minVariantPrice = Math.min(
+            ...variantsList.map((v) => Number(v.price || 0))
+        );
+
+        return {
+            id: item.id ?? item.product_id,
+            category_id: item.category_id,
+            category_name: item.category || "Komponen Utama",
+            category: item.category || "Komponen Utama",
+            product_type: "component",
+            name: item.name,
+            shortName: specs.short_name || item.name,
+            slug: item.slug || "",
+            subCategory: specs.sub_category || "Perangkat PLTS",
+            unitLabel: specs.unit_label || "unit",
+            price:
+                Number(item.price) > 0
+                    ? Number(item.price)
+                    : Number(minVariantPrice || 0),
+            stock: Number(item.stock || 0),
+            img: item.img || null,
+            img_url: item.img_url || null,
+            updated_at: item.updated_at || null,
+            summary: specs.summary || item.description || "",
+            description: item.description || specs.summary || "",
+            highlights: Array.isArray(specs.highlights) ? specs.highlights : [],
+            specs: Array.isArray(specs.specs_list) ? specs.specs_list : [],
+            defaultVariantKey:
+                specs.default_variant_key || variantsList[0]?.key || "standard",
+            variants: variantsList,
+            specifications: specs,
+        };
+    }
+
     return {
         id: item.id ?? item.product_id,
         category_id: item.category_id,
         category_name: item.category || "PLTS Off-Grid Hybrid",
+        product_type: "package",
         name: item.name,
         slug: item.slug || "",
         capacity_wp: capacityMatch ? Number(capacityMatch[1]) : 0,
@@ -111,6 +201,38 @@ export function mapCartItemFromApi(item) {
 }
 
 export function mapOrderFromApi(order) {
+    const mappedItems = (order.items || []).map((item) => {
+        const linkedType = item.product?.product_type || null;
+        const nameLower = String(item.product_name || "").toLowerCase();
+        const inferredPackage =
+            linkedType === "package" ||
+            (!linkedType &&
+                ((Boolean(item.product_id) && nameLower.includes("paket")) ||
+                    nameLower.includes("paket plts")));
+        const itemType =
+            linkedType || (inferredPackage ? "package" : "component");
+        const capMatch =
+            itemType === "package"
+                ? item.product_name?.replace(/\./g, "").match(/(\d+)\s*wp/i)
+                : null;
+
+        return {
+            product_id: item.product_id,
+            product_slug: item.product?.slug || null,
+            item_type: itemType,
+            name: item.product_name,
+            capacity_wp: capMatch ? Number(capMatch[1]) : 0,
+            qty: Number(item.quantity || 1),
+            price: Number(item.price || 0),
+        };
+    });
+
+    const hasPackageItems = mappedItems.some(
+        (item) => item.item_type === "package"
+    );
+    const orderScope =
+        mappedItems.length > 0 && !hasPackageItems ? "component" : "package";
+
     return {
         id: order.order_number || order.order_id,
         order_id: order.order_id,
@@ -121,27 +243,21 @@ export function mapOrderFromApi(order) {
             .filter(Boolean)
             .join(", "),
         notes: order.notes || "",
+        order_scope: orderScope,
         raw_status: order.status,
-        status: ORDER_STATUS_LABELS[order.status] || order.status,
+        status: getOrderStatusLabel(order.status, orderScope),
         raw_payment_status: order.payment_status,
         payment_status:
             PAYMENT_STATUS_LABELS[order.payment_status] || order.payment_status,
         payment_method: order.payment_method || "transfer_manual",
+        shipping_courier: order.shipping_courier || null,
+        midtrans_payment_type: order.midtrans_payment_type || null,
+        has_snap_token: Boolean(order.midtrans_snap_token),
+        payment_url: order.midtrans_payment_url || null,
         subtotal: Number(order.subtotal ?? order.total ?? 0),
         shipping_cost: Number(order.shipping_cost ?? 0),
         total_price: Number(order.total || 0),
-        items: (order.items || []).map((item) => {
-            const capMatch = item.product_name
-                ?.replace(/\./g, "")
-                .match(/(\d+)\s*wp/i);
-            return {
-                product_id: item.product_id,
-                name: item.product_name,
-                capacity_wp: capMatch ? Number(capMatch[1]) : 0,
-                qty: Number(item.quantity || 1),
-                price: Number(item.price || 0),
-            };
-        }),
+        items: mappedItems,
         created_at: order.created_at
             ? new Date(order.created_at).toLocaleDateString("id-ID")
             : "",

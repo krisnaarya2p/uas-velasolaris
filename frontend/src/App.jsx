@@ -9,6 +9,8 @@ import ComponentDetailPage from "./pages/frontpages/ComponentDetailPage";
 import CartCheckoutPage from "./pages/frontpages/CartCheckoutPage";
 import ConsultationPage from "./pages/frontpages/ConsultationPage";
 import OrdersHistoryPage from "./pages/frontpages/OrdersHistoryPage";
+import PaymentConfirmationPage from "./pages/frontpages/PaymentConfirmationPage";
+import ProfilePage from "./pages/frontpages/ProfilePage";
 import AdminDashboardPage from "./pages/adminpages/AdminDashboardPage";
 import AdminProductsPage from "./pages/adminpages/AdminProductsPage";
 import AdminOrdersPage from "./pages/adminpages/AdminOrdersPage";
@@ -38,6 +40,11 @@ export default function App() {
             <Route path="/cart" element={<CartCheckoutPage />} />
             <Route path="/consultation" element={<ConsultationPage />} />
             <Route path="/orders" element={<OrdersHistoryPage />} />
+            <Route
+              path="/orders/:orderId/payment"
+              element={<PaymentConfirmationPage />}
+            />
+            <Route path="/profile" element={<ProfilePage />} />
           </Route>
 
           <Route path="/admin" element={<AdminLayout />}>

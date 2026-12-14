@@ -87,12 +87,15 @@ export function CatalogProvider({ children }) {
   }, []);
 
   const refreshProducts = useCallback(async () => {
-    const res = await apiRequest("/api/products");
+    const res = await apiRequest("/api/products?per_page=100");
     const list = (res.data || []).map(mapProductFromApi);
     if (list.length > 0) {
       setProducts(list);
+      const packageItems = list.filter(
+        (prod) => prod.product_type !== "component"
+      );
       const reviewResults = await Promise.allSettled(
-        list.map((prod) => apiRequest(`/api/products/${prod.id}/reviews`))
+        packageItems.map((prod) => apiRequest(`/api/products/${prod.id}/reviews`))
       );
       const allReviews = reviewResults.flatMap((result) =>
         result.status === "fulfilled"
